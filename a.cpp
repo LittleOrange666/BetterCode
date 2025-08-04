@@ -5,6 +5,7 @@ using ll = long long;
 int a[100];
 vector<int> b;
 int main(){
+    ll x = 1, y = 2;
     ll n;
     cin >> n;
     vector<ll> v(n);

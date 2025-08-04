@@ -26,6 +26,9 @@ class BlockType(Enum):
     BRACES = '{}'
     SQUARE = '[]'
     PARENTHESES = '()'
+    FOR = '()for'
+    WHILE = '()while'
+    IF = '()if'
     NONE = '  '
 
 
@@ -73,6 +76,7 @@ def main():
 
     def dfs(i, typ: BlockType):
         dat = [[]]
+        par = BlockType.PARENTHESES
         while i < len(tokens):
             token: Token = tokens[i]
             i += 1
@@ -81,31 +85,41 @@ def main():
                     i, sub_dat = dfs(i, BlockType.BRACES)
                     dat[-1].append(sub_dat)
                 elif token.spelling == '}':
-                    return i, Block(dat, BlockType.BRACES)
+                    return i, Block(dat, typ)
                 elif token.spelling == '[':
                     i, sub_dat = dfs(i, BlockType.SQUARE)
                     dat[-1].append(sub_dat)
                 elif token.spelling == ']':
-                    return i, Block(dat, BlockType.SQUARE)
+                    return i, Block(dat, typ)
                 elif token.spelling == '(':
-                    i, sub_dat = dfs(i, BlockType.PARENTHESES)
+                    i, sub_dat = dfs(i, par)
                     dat[-1].append(sub_dat)
                 elif token.spelling == ')':
-                    return i, Block(dat, BlockType.PARENTHESES)
+                    return i, Block(dat, typ)
                 elif token.spelling == ';':
                     dat.append([])
                 else:
                     dat[-1].append(token)
             else:
                 dat[-1].append(token)
+            par = BlockType.PARENTHESES
+            if token.kind == TokenType.KEYWORD:
+                if token.spelling == "for":
+                    par = BlockType.FOR
+                elif token.spelling == "while":
+                    par = BlockType.WHILE
+                elif token.spelling == "if":
+                    par = BlockType.IF
         if typ != BlockType.NONE:
             raise ValueError(f"Unmatched block type: {typ}")
         return i, Block(dat, typ)
 
     _, res = dfs(0, BlockType.NONE)
 
-    def print_block(block: Block | Token) -> str:
-        if isinstance(block, Token):
+    def print_block(block: Block | Token | list) -> str:
+        if isinstance(block, list):
+            return " | ".join(print_block(o) for o in block)
+        elif isinstance(block, Token):
             return f"{block.spelling!r}"
         else:
             txt = " ; ".join(" ".join(print_block(o) for o in line) for line in block.content)
@@ -118,6 +132,7 @@ def main():
         "identifier": 0,
         "keyword": 0,
         "punctuation": 0,
+        "declaration": 0
     }
 
     def cal_block(block: Block | Token):
@@ -126,14 +141,51 @@ def main():
         else:
             if block.typ == BlockType.SQUARE:
                 scores["punctuation"] += 1
-            for line in block.content:
+            for i, line in enumerate(block.content):
+                can_declare = block.typ in (BlockType.BRACES, BlockType.NONE) or block.typ == BlockType.FOR and i == 0
+                if can_declare:
+                    def okf(idx, ts):
+                        return idx < len(line) and isinstance(line[idx], Token) and line[idx].kind in ts
+
+                    if okf(0, (TokenType.KEYWORD, TokenType.IDENTIFIER)):
+                        r = 0
+                        ok = True
+                        if 1 < len(line) and isinstance(line[1], Token) and line[1].spelling == '<':
+                            ok = False
+                            while not ok and r+1 < len(line):
+                                r += 1
+                                cc = 0
+                                for i in range(0, r+1):
+                                    if isinstance(line[i], Token) and line[i].spelling == '<':
+                                        cc += 1
+                                    elif isinstance(line[i], Token) and line[i].spelling == '>':
+                                        cc -= 1
+                                        if cc == 0:
+                                            ok = True
+                                            break
+                                    elif not okf(i, (TokenType.KEYWORD, TokenType.IDENTIFIER)):
+                                        break
+                        if okf(r+1, (TokenType.IDENTIFIER,)) and ok:
+                            sp = r+1
+                            ed = sp
+                            ps = [sp]
+                            while Token(",", TokenType.PUNCTUATION) in line[ed+1:]:
+                                p = line.index(Token(",", TokenType.PUNCTUATION), ed+1)
+                                if okf(p+1, (TokenType.IDENTIFIER,)):
+                                    ps.append(p+1)
+                                    ed = p + 1
+                            for j in ps:
+                                # print(f"Declaration: {print_block(line[:sp]+[line[j]])}")
+                                scores["declaration"] += 1
+
                 for o in line:
                     cal_block(o)
 
     cal_block(res)
     for key, value in scores.items():
         print(f"{key}: {value}")
-    total = scores["literal"] + scores["identifier"] * 4 + scores["keyword"] * 4 + scores["punctuation"] * 4
+    total = (scores["literal"] + scores["identifier"] * 4 + scores["keyword"] * 4 + scores["punctuation"] * 4 +
+             scores["declaration"] * 8)
     print(f"Total score: {total}")
 
 
